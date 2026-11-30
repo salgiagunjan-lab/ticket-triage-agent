@@ -37,6 +37,8 @@ def build_prompt(ticket):
     TAXONOMY AND PRIORITY RULES
     {taxonomy}
 
+    Respond with only the JSON object. No markdown fences, no other text.
+
     """
 
 def classify_ticket(ticket, provider):

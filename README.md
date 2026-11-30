@@ -21,6 +21,22 @@ TODO: architecture diagram and design decisions (rules plus LLM, swappable provi
 ## Results
 
 TODO: accuracy per provider, P1 recall, and where it failed.
+Observation 1: Claude got T-1040 wrong on both fields compared with your labels.
+
+            My label	                Claude (haiku, thinking off)
+category	api_auth_integration_error	platform_outage_latency
+priority	P1	                        P2
+
+Observation 2: 
+Three runs on Haiku 5.5 with thinking off. Then one run with Haiku 5.5 with thinking on and one run with Sonnet 5.5. Here is the model-comparison result for T-1040:
+
+Setup	                    Category	    Priority
+Haiku 5.5,thinking off	    wrong	        wrong (P2)
+Haiku 5.5,thinking on	    wrong	        right (P1)
+Sonnet 5.5	                right	        right
+
+Observation 3: 
+Use the evaluate command to run all 40 tickets across the setups: Haiku off, Haiku on, Sonnet, and OpenAI.
 
 ## Setup
 
