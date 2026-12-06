@@ -79,7 +79,7 @@ Sonnet 5.5	                right	        right
 ## Setup
 
 ```
-git clone https://github.com/<salgiagunjan-lab>/ticket-triage-agent.git
+git clone https://github.com/salgiagunjan-lab/ticket-triage-agent.git
 cd ticket-triage-agent
 python -m venv .venv
 .venv\Scripts\activate        # Windows  (Mac/Linux: source .venv/bin/activate)
