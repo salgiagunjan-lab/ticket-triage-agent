@@ -4,8 +4,8 @@ import json
 
 from triage.loader import load_tickets, get_ticket
 from triage.classifier import classify_ticket
+from triage.providers.anthropic_provider import AnthropicProvider
 from triage.providers.openai_provider import OpenAIProvider
-from triage.providers.openai_provider import AnthropicProvider
 
 def get_provider(name: str):
     if name == "anthropic":

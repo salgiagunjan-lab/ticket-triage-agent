@@ -8,11 +8,51 @@ All tickets are synthetic. No real customer data is used.
 
 ## The problem
 
-TODO: 3 sentences from the PRD problem statement.
+Partner support at a card issuing and stablecoin payments platform loses time on the same first step for every ticket: working out what the problem is, how urgent it is, and who should own it. Partners report card declines, webhook failures, API errors, settlement delays and compliance holds in free text with partial details, so done by hand triage is slow, varies from engineer to engineer, and a real P1 can sit in the queue looking like a routine ticket. This project is a command-line agent that does that first pass: it classifies each ticket, extracts the technical details, and suggests a first troubleshooting step, so an engineer starts from a structured case instead of a raw message.
+
+All tickets are synthetic; no real customer data is used. Not built yet: retry and human-review fallback, rule-based escalation, owner-queue routing and the live health check.
 
 ## Sample run
 
-TODO: one raw ticket in, the triage JSON out.
+Input, ticket `T-1001` from `data/tickets.json` (synthetic):
+
+```json
+{
+  "id": "T-1001",
+  "partner": "Larkspur Bank",
+  "subject": "Cardholder declined twice at grocery store",
+  "body": "Hi team,\n\nOne of our cardholders (token crd_7c21e) was declined twice today at a grocery store, about 10 minutes apart. Funds are available on our side, the balance is well above the purchase amount. In the dashboard the decline reason shows response code 65.\n\nOther cards for the same customer worked fine this afternoon. Could you tell us why this one was declined and whether we need to change a limit on our end?\n\nThanks,\nPriya",
+  "created_at": "2026-10-05T15:22:00Z"
+}
+```
+
+Command:
+
+```powershell
+python -m triage.cli triage --ticket T-1001
+```
+
+Output (`claude-haiku-5-5`):
+
+```json
+{
+  "category": "card_auth_decline",
+  "priority": "P3",
+  "confidence": 0.9,
+  "reasoning": "A single cardholder's card was declined twice with response code 65 while the partner's other cards work, which affects one end user with no broken integration, so it fits P3.",
+  "extracted": {
+    "http_status": null,
+    "endpoint": null,
+    "error_code": "65",
+    "request_id": null,
+    "event_ids": []
+  },
+  "first_step": "Check the card's decline details for response code 65 in the dashboard and review the card's spending limits and transaction frequency limits to see which limit was hit.",
+  "ticket_id": "T-1001"
+}
+```
+
+This matches my hand label for the ticket (`card_auth_decline`, P3).
 
 ## How it works
 
