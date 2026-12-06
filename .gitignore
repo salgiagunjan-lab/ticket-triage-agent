@@ -10,3 +10,7 @@ venv/
 
 # Outputs from runs
 output/
+
+# Scratch files
+triage/try_loader.py
+try_provider.py
