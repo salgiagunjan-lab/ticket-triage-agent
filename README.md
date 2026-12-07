@@ -54,14 +54,10 @@ Output (`claude-haiku-5-5`):
 
 This matches my hand label for the ticket (`card_auth_decline`, P3).
 
-## How it works
-
-TODO: architecture diagram and design decisions (rules plus LLM, swappable providers, schema validation, incident detection).
-
 ## Results
 
 TODO: accuracy per provider, P1 recall, and where it failed.
-Observation 1: Claude got T-1040 wrong on both fields compared with your labels.
+Observation 1: Claude got T-1040 wrong on both fields compared with my labels.
 
             My label	                Claude (haiku, thinking off)
 category	api_auth_integration_error	platform_outage_latency
@@ -72,9 +68,11 @@ Three runs: First, on Haiku 5.5 with thinking off. Second, on Haiku 5.5 with thi
 
 Setup	                    Category	    Priority
 Haiku 5.5,thinking off	    wrong	        wrong (P2)
-Haiku 5.5,thinking on	    wrong	        right (P1)
+Haiku 5.5,thinking on	      wrong	        right (P1)
 Sonnet 5.5	                right	        right
 
+Limitations: 
+A few tickets are judgment calls. Example T-1040, where the symptom suggests an outage but the evidence points to the partner's side. So I took a judgement call with the issue category. I expect different LLMs to disagree on this one. So in comparing the models, results on this ticket count for less than results on clear tickets. 
 
 ## Setup
 
@@ -88,6 +86,3 @@ copy .env.example .env        # then add your API key(s)
 python -m triage.cli --file data/tickets.json --provider anthropic
 ```
 
-## What I'd build next
-
-TODO
