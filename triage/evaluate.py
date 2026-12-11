@@ -184,7 +184,7 @@ def priority_rating_counts(rows):
             underrated += 1
         elif predicted_rank < label_rank:
             overrated += 1
-    return [{"underrated": underrated, "overrated": overrated}]
+    return {"underrated": underrated, "overrated": overrated}
 
 def run_one(ticket, label, provider):
     answer = None
@@ -275,15 +275,15 @@ def main():
     # Calculate summary metrics and priority-rating counts.
     p1_found, p1_labelled = p1_recall(rows)
     _, p1_predicted = p1_precision(rows)
-    underrated_count, overrated_count = priority_rating_counts(rows)
+    prio_counts = priority_rating_counts(rows)
     metrics = {
         "category_accuracy": category_accuracy(rows),
         "priority_accuracy": priority_accuracy(rows),
         "p1_found": p1_found,
         "p1_labelled": p1_labelled,
         "p1_predicted": p1_predicted,
-        "underrated_count": underrated_count,
-        "overrated_count": overrated_count,
+        "underrated_count": prio_counts['underrated'],
+        "overrated_count": prio_counts['overrated'],
     }
     
     print(f"Category accuracy: {metrics['category_accuracy']:.2%}")
