@@ -21,7 +21,7 @@ def main():
     triage_cmd = sub.add_parser("triage", help="Triage one ticket")
     triage_cmd.add_argument("--ticket", required=True, help="Ticket ID to triage")
     triage_cmd.add_argument("--file", default="data/tickets.json", help="Path to the tickets file")
-    triage_cmd.add_argument("--provider", choices=["anthropic", "openai"], default="anthropic", help="AI provider to use")
+    triage_cmd.add_argument("--provider", choices=["anthropic", "openai"], required=True, help="AI provider to use")
     args = parser.parse_args()
 
     if args.command == "triage":

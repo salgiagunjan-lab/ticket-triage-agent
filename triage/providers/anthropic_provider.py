@@ -10,14 +10,13 @@ from dotenv import load_dotenv
 # model name -> what to send to turn thinking off
 THINKING_OFF = {
     "claude-haiku-5-5": {"type": "disabled"},
-    "claude-sonnet-5-5": {"type": None},
+    "claude-sonnet-5-5": {"type": "between_tools"},
 }
 load_dotenv()
-client = anthropic.Anthropic()
 
 class AnthropicProvider(LLMProvider):
      
-     def __init__(self):
+    def __init__(self):
         if not os.getenv("ANTHROPIC_API_KEY"):
             raise RuntimeError("Anthropic API Key not found in environment variables. Please set ANTHROPIC_API_KEY.")
         self.client = anthropic.Client(api_key=os.getenv("ANTHROPIC_API_KEY"))
@@ -26,7 +25,7 @@ class AnthropicProvider(LLMProvider):
         if self.thinking not in ("on", "off"):
             raise ValueError(f"ANTHROPIC_THINKING must be 'on' or 'off', got {self.thinking!r}")
      
-     def classify(self, prompt: str) -> str:
+    def classify(self, prompt: str) -> str:
         kwargs = {
             "model": self.model,
             "max_tokens": 2500,
@@ -45,11 +44,14 @@ class AnthropicProvider(LLMProvider):
             raise RuntimeError("Claude returned no text block")
         return "".join(parts)
 
-     def _thinking_param(self):
+    def _thinking_param(self):
         """Return what to send as `thinking`, or None to leave it out."""
         if self.thinking == "on":
             return None          # thinking is on by default when the parameter is absent
         if self.model not in THINKING_OFF:
             raise ValueError(f"ANTHROPIC_THINKING is set to 'off', but the code doesn't know how to turn thinking off for {self.model!r} model.")
         return THINKING_OFF[self.model]
-
+    
+    def thinking_sent(self):
+        """Return a string describing the thinking setting for this provider."""
+        return self.thinking

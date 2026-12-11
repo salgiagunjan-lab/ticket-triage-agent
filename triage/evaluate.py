@@ -22,6 +22,8 @@ TABLE_COLUMNS = (
     ("Seconds", "seconds", 10),
 )
 
+PRIORITY_RANK = {"P1": 1, "P2": 2, "P3": 3, "P4": 4}
+
 
 def format_row(values):
     """Format values to fit the terminal table columns."""
@@ -68,21 +70,28 @@ def write_csv(rows, metrics, run_info, output_path):
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     fieldnames = ["record_type"]
-    fieldnames.extend(("provider", "model", "thinking"))
+    fieldnames.extend(("provider", "model", "thinking", "thinking_sent"))
     fieldnames.extend(key for _, key, _ in TABLE_COLUMNS)
-    fieldnames.extend(("category_accuracy", "priority_accuracy", "p1_recall"))
+    fieldnames.extend((
+        "category_accuracy",
+        "priority_accuracy",
+        "p1_found",
+        "p1_labelled",
+        "p1_predicted",
+        "underrated_count",
+        "overrated_count",
+    ))
     with output_path.open("w", newline="", encoding="utf-8") as csv_file:
         writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerow({"record_type": "summary", **run_info, **metrics})
         for row in rows:
-            csv_row = dict(row)
-            csv_row["record_type"] = "ticket"
+            csv_row = {"record_type": "ticket", **run_info, **row}
             csv_row["validation_problems"] = ", ".join(row["validation_problems"])
             writer.writerow(csv_row)
 
 
-def write_txt(rows, metrics, run_info, p1_recall_applicable, output_path):
+def write_txt(rows, metrics, run_info, output_path):
     """Write evaluation rows as a formatted text table."""
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,12 +101,20 @@ def write_txt(rows, metrics, run_info, p1_recall_applicable, output_path):
             f"{run_info['provider']}, model: {run_info['model']}, "
             f"thinking: {run_info['thinking']}\n\n"
         )
-        text_file.write(f"Category accuracy: {metrics['category_accuracy']}\n")
-        text_file.write(f"Priority accuracy: {metrics['priority_accuracy']}\n")
-        text_file.write(f"P1 Recall: {metrics['p1_recall']}")
-        if not p1_recall_applicable:
-            text_file.write(". No P1 tickets found in the dataset, so P1 Recall is not applicable.")
-        text_file.write("\n\n")
+        text_file.write(f"Category accuracy: {metrics['category_accuracy']:.2%}\n")
+        text_file.write(f"Priority accuracy: {metrics['priority_accuracy']:.2%}\n")
+        text_file.write(
+            f"P1 precision true/predicted: {metrics['p1_found']}/{metrics['p1_predicted']}"
+        )
+        if not metrics["p1_predicted"]:
+            text_file.write(" (not applicable; model predicted no P1 tickets)")
+        text_file.write("\n")
+        text_file.write(f"P1 recall true/labelled: {metrics['p1_found']}/{metrics['p1_labelled']}")
+        if not metrics["p1_labelled"]:
+            text_file.write(" (not applicable; no labelled P1 tickets)")
+        text_file.write("\n")
+        text_file.write(f"Underrated count: {metrics['underrated_count']}\n")
+        text_file.write(f"Overrated count: {metrics['overrated_count']}\n\n")
         text_file.write("\n".join(format_table(rows)))
         text_file.write("\n")
 
@@ -129,7 +146,7 @@ def priority_accuracy(rows):
     return correct / total if total > 0 else 0.0
 
 def p1_recall(rows):
-    """Calculate the recall for priority 1 tickets."""
+    """Calculate the true positives and total P1s for priority 1 tickets."""
     true_positives = 0
     false_negatives = 0
     for row in rows:
@@ -139,7 +156,35 @@ def p1_recall(rows):
             else:
                 false_negatives += 1
     total_actual_positives = true_positives + false_negatives
-    return true_positives / total_actual_positives if total_actual_positives > 0 else 0.0
+    return true_positives, total_actual_positives 
+
+
+def p1_precision(rows):
+    """Return true positives and the number of predictions classified as P1."""
+    true_positives = 0
+    predicted_positives = 0
+    for row in rows:
+        if row["predicted_priority"] == "P1":
+            predicted_positives += 1
+            if row["label_priority"] == "P1":
+                true_positives += 1
+    return true_positives, predicted_positives
+
+
+def priority_rating_counts(rows):
+    """Count predictions rated less or more severe than their labels."""
+    underrated = 0
+    overrated = 0
+    for row in rows:
+        label_rank = PRIORITY_RANK.get(row["label_priority"])
+        predicted_rank = PRIORITY_RANK.get(row["predicted_priority"])
+        if label_rank is None or predicted_rank is None:
+            continue
+        if predicted_rank > label_rank:
+            underrated += 1
+        elif predicted_rank < label_rank:
+            overrated += 1
+    return [{"underrated": underrated, "overrated": overrated}]
 
 def run_one(ticket, label, provider):
     answer = None
@@ -181,13 +226,12 @@ def run_one(ticket, label, provider):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None)
-    parser.add_argument("--provider", choices=["anthropic", "openai"], default="anthropic")
+    parser.add_argument("--provider", choices=["anthropic", "openai"], required=True, help="AI provider to use")
     parser.add_argument("--model", default=None)
     parser.add_argument("--thinking", choices=["on", "off"], default=None)
     parser.add_argument("--output", choices=["csv", "txt"], default=None, help="Write results to a CSV or text file")
     
     args = parser.parse_args()
-    print(f"Arguments: {args}")
 
     #load tickets from tickets.json
     ROOT = Path(__file__).resolve().parent.parent
@@ -198,50 +242,71 @@ def main():
     print(f"Loaded labels for {len(labels)} tickets")
 
     #initialize provider
-    if args.model:
-        os.environ["ANTHROPIC_MODEL"] = args.model        # the value from args
-    if args.thinking:
-        os.environ["ANTHROPIC_THINKING"] = args.thinking     # the value from args
+    if (args.provider == "anthropic"):
+        if args.model:
+            os.environ["ANTHROPIC_MODEL"] = args.model        # the value from args
+        if args.thinking:
+            os.environ["ANTHROPIC_THINKING"] = args.thinking     # the value from args
+    elif (args.provider == "openai"):
+        if args.model:
+            os.environ["OPENAI_MODEL"] = args.model        # the value from args
+    
     provider = get_provider(args.provider)
-        
+    
     rows = []
 
+    sent = provider.thinking_sent() if args.provider == "anthropic" else None
     run_info = {
         "provider": args.provider,
         "model": provider.model,
-        "thinking": getattr(provider, "thinking", "n/a"),
+        "thinking": getattr(provider, "thinking", "NA"),
+        "thinking_sent": "NA" if args.provider != "anthropic" else ("omitted" if sent is None else str(sent)),
     }
+    
     print(
         "Classifying tickets using provider: "
         f"{run_info['provider']}, model: {run_info['model']}, "
-        f"thinking: {run_info['thinking']}"
+        f"thinking: {run_info['thinking']}, thinking_sent: {run_info['thinking_sent']}"
     )
     # classify tickets
     for ticket in tickets[:args.limit]: 
         rows.append(run_one(ticket, labels[ticket['id']], provider))
     
-    # Determine category accuracy, priority accuracy and p1 recall (0.0 to 1.0)
-    print(f"Category accuracy: {category_accuracy(rows)}")
-    print(f"Priority accuracy: {priority_accuracy(rows)}")
-    p1_recall_accuracy = p1_recall(rows)
+    # Calculate summary metrics and priority-rating counts.
+    p1_found, p1_labelled = p1_recall(rows)
+    _, p1_predicted = p1_precision(rows)
+    underrated_count, overrated_count = priority_rating_counts(rows)
     metrics = {
         "category_accuracy": category_accuracy(rows),
         "priority_accuracy": priority_accuracy(rows),
-        "p1_recall": p1_recall_accuracy,
+        "p1_found": p1_found,
+        "p1_labelled": p1_labelled,
+        "p1_predicted": p1_predicted,
+        "underrated_count": underrated_count,
+        "overrated_count": overrated_count,
     }
-    if p1_recall_accuracy > 0.0:
-        print(f"P1 Recall: {p1_recall_accuracy}")
+    
+    print(f"Category accuracy: {metrics['category_accuracy']:.2%}")
+    print(f"Priority accuracy: {metrics['priority_accuracy']:.2%}") 
+    if p1_predicted > 0:
+        print(f"P1 precision true/predicted: {p1_found}/{p1_predicted}")
     else:
-        print(f"P1 Recall: {p1_recall_accuracy}. " + "No P1 tickets found in the dataset, so P1 Recall is not applicable.")
+        print("P1 precision true/predicted: 0/0 — model predicted no P1 tickets, so precision is not applicable.")
+    if p1_labelled > 0:
+        print(f"P1 recall true/labelled: {p1_found}/{p1_labelled}")
+    else:
+        print(f"P1 recall true/labelled: {p1_found}/{p1_labelled} — no P1 tickets labelled in this set, so recall is not applicable.")
+    print(f"Underrated count: {metrics['underrated_count']}")
+    print(f"Overrated count: {metrics['overrated_count']}")
+    
     print_table(rows)
 
     if args.output in ("csv", "txt"):
-        thinking = getattr(provider, "thinking", "n/a")
-        output_path = build_output_path(provider.model, thinking, ROOT, args.output)
+        output_path = build_output_path(provider.model, run_info["thinking"], ROOT, args.output)
         if args.output == "csv":
             write_csv(rows, metrics, run_info, output_path)
         else:
-            write_txt(rows, metrics, run_info, p1_recall_accuracy > 0.0, output_path)
+            write_txt(rows, metrics, run_info, output_path)
         print(f"Results written to {output_path}")
 
 if __name__ == "__main__":

@@ -62,6 +62,8 @@ This matches my hand label for the ticket (`card_auth_decline`, P3).
 
 TODO: accuracy per setup across all 40 tickets, P1 recall, and where it failed.
 
+Note: The OpenAI comparison was limited by a 50 request/day cap on my account, so that run was repeated after reset
+
 ### One ticket, three setups
 
 T-1040 is a ticket where only the partner's production servers get 504s after an overnight data centre move; staging and the engineer's laptop work fine. My label is `api_auth_integration_error` / P1.
