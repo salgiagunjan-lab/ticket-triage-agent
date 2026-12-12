@@ -226,10 +226,11 @@ def run_one(ticket, label, provider):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None)
-    parser.add_argument("--provider", choices=["anthropic", "openai"], required=True, help="AI provider to use")
+    parser.add_argument("--provider", choices=["anthropic", "openai", "gemini"], required=True, help="AI provider to use")
     parser.add_argument("--model", default=None)
     parser.add_argument("--thinking", choices=["on", "off"], default=None)
     parser.add_argument("--output", choices=["csv", "txt"], default=None, help="Write results to a CSV or text file")
+    parser.add_argument("--delay", type=float, default=0.0, help="Delay in seconds between ticket classifications")
     
     args = parser.parse_args()
 
@@ -250,7 +251,10 @@ def main():
     elif (args.provider == "openai"):
         if args.model:
             os.environ["OPENAI_MODEL"] = args.model        # the value from args
-    
+    elif (args.provider == "gemini"):
+        if args.model:
+            os.environ["GEMINI_MODEL"] = args.model        # the value from args
+
     provider = get_provider(args.provider)
     
     rows = []
@@ -271,6 +275,7 @@ def main():
     # classify tickets
     for ticket in tickets[:args.limit]: 
         rows.append(run_one(ticket, labels[ticket['id']], provider))
+        time.sleep(args.delay)
     
     # Calculate summary metrics and priority-rating counts.
     p1_found, p1_labelled = p1_recall(rows)

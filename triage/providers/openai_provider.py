@@ -25,6 +25,6 @@ class OpenAIProvider(LLMProvider):
                 {"role": "user", "content": prompt}
             ], 
             response_format={"type": "json_object"},
-            max_completion_tokens=2500
+            max_completion_tokens=1500
         )
         return response.choices[0].message.content
