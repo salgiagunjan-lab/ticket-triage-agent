@@ -109,8 +109,12 @@ copy .env.example .env        # then add your API key(s)
 ```powershell
 python -m triage.cli triage --ticket T-1001 --provider gemini          # triage one ticket
 python -m triage.evaluate --provider anthropic --model claude-sonnet-5-5 --thinking off --output csv
+python -m triage.evaluate --provider anthropic --model claude-sonnet-5-5 --thinking off --output json
+python -m triage.rules --input "output/eval_<model>_<thinking>_<timestamp>.json"
 python -m pytest                                                        # tests, no API key needed
 ```
+
+The evaluation JSON contains the run summary and ticket results, including the predicted category, partner, and creation time. Pass its generated path to `triage.rules` to create a sibling `incidents_*.json` file. Tickets in a matching predicted-category cluster (at least three distinct partners within 30 minutes) receive `final_priority: "P1"` and the `incident_cluster_rule` identifier; other tickets retain their predicted priority and have a null rule value.
 
 Free tiers will interrupt a 40-ticket evaluation: OpenAI caps requests per day, Gemini per minute. The per-minute limit clears on its own; the per-day one does not.
 

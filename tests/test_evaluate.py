@@ -1,12 +1,54 @@
 """Tests for the evaluate function."""
-import pytest
+import json
+
 from triage.evaluate import (
     category_accuracy,
     p1_precision,
     p1_recall,
     priority_accuracy,
     priority_rating_counts,
+    write_json,
 )
+from triage.output import build_output_path
+
+
+def test_build_output_path_supports_custom_prefix(tmp_path):
+    output_path = build_output_path(
+        "claude-sonnet-5-5",
+        "on",
+        tmp_path,
+        "txt",
+        prefix="incidents",
+    )
+
+    assert output_path.parent == tmp_path / "output"
+    assert output_path.name.startswith("incidents_claude-sonnet-5-5_on_")
+    assert output_path.suffix == ".txt"
+
+
+def test_write_json_includes_ticket_metadata_for_rules(tmp_path):
+    output_path = tmp_path / "eval_run.json"
+    write_json(
+        rows=[{
+            "ticket_id": "T-1",
+            "predicted_category": "platform_outage",
+            "predicted_priority": "P2",
+        }],
+        metrics={},
+        run_info={"model": "test-model"},
+        tickets=[{
+            "id": "T-1",
+            "partner": "Example Partner",
+            "created_at": "2026-01-01T00:00:00Z",
+        }],
+        output_path=output_path,
+    )
+
+    data = json.loads(output_path.read_text(encoding="utf-8"))
+    assert data["tickets"][0]["partner"] == "Example Partner"
+    assert data["tickets"][0]["created_at"] == "2026-01-01T00:00:00Z"
+    assert data["tickets"][0]["predicted_category"] == "platform_outage"
+
 
 def row_to_dict(label_category, predicted_category, label_priority, predicted_priority):
     return {

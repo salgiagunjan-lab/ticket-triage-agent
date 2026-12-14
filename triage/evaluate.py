@@ -1,13 +1,18 @@
-from triage.loader import load_tickets, load_labels
-from triage.classifier import classify_ticket
-from triage.cli import get_provider
-from pathlib import Path
-from triage.schema import validate
 import argparse
 import csv
-import os
+import json
 import time
-from datetime import datetime
+from pathlib import Path
+
+from triage.classifier import classify_ticket
+from triage.cli import (
+    add_provider_arguments,
+    configure_provider_environment,
+    get_provider,
+)
+from triage.loader import load_tickets_and_labels
+from triage.output import build_output_path
+from triage.schema import validate
 
 
 TABLE_COLUMNS = (
@@ -119,13 +124,30 @@ def write_txt(rows, metrics, run_info, output_path):
         text_file.write("\n")
 
 
-def build_output_path(model_name, thinking, root, extension):
-    """Build an evaluation output path with model, thinking mode, and timestamp."""
-    safe_model = str(model_name).strip().replace("/", "-").replace("\\", "-").replace(" ", "_")
-    safe_thinking = str(thinking).strip().replace("/", "-").replace("\\", "-").replace(" ", "_")
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    filename = f"eval_{safe_model}_{safe_thinking}_{timestamp}.{extension}"
-    return Path(root) / "output" / filename
+def write_json(rows, metrics, run_info, tickets, output_path):
+    """Write evaluation results and ticket metadata as JSON."""
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    ticket_by_id = {ticket["id"]: ticket for ticket in tickets}
+    output_tickets = []
+
+    for row in rows:
+        ticket = ticket_by_id.get(row["ticket_id"], {})
+        output_tickets.append({
+            **row,
+            "partner": ticket.get("partner"),
+            "created_at": ticket.get("created_at", ticket.get("timestamp")),
+        })
+
+    data = {
+        "run_info": run_info,
+        "metrics": metrics,
+        "tickets": output_tickets,
+    }
+    with output_path.open("w", encoding="utf-8") as json_file:
+        json.dump(data, json_file, indent=2, ensure_ascii=False)
+        json_file.write("\n")
+
 
 def category_accuracy(rows):
     """Calculate the accuracy of predicted categories against the true labels."""
@@ -226,35 +248,27 @@ def run_one(ticket, label, provider):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None)
-    parser.add_argument("--provider", choices=["anthropic", "openai", "gemini"], required=True, help="AI provider to use")
-    parser.add_argument("--model", default=None)
-    parser.add_argument("--thinking", choices=["on", "off"], default=None)
-    parser.add_argument("--output", choices=["csv", "txt"], default=None, help="Write results to a CSV or text file")
-    parser.add_argument("--delay", type=float, default=0.0, help="Delay in seconds between ticket classifications")
+    add_provider_arguments(parser, include_model_options=True)
+    parser.add_argument(
+        "--output",
+        choices=["csv", "txt", "json"],
+        default=None,
+        help="Write results to a CSV, text, or JSON file",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=0.0,
+        help="Delay in seconds between ticket classifications",
+    )
     
     args = parser.parse_args()
 
-    #load tickets from tickets.json
-    ROOT = Path(__file__).resolve().parent.parent
-    tickets = load_tickets(ROOT / "data" / "tickets.json")
-    
-    #load labels from labels.json
-    labels = load_labels(ROOT / "data" / "labels.json")
+    root = Path(__file__).resolve().parent.parent
+    tickets, labels = load_tickets_and_labels(root)
     print(f"Loaded labels for {len(labels)} tickets")
 
-    #initialize provider
-    if (args.provider == "anthropic"):
-        if args.model:
-            os.environ["ANTHROPIC_MODEL"] = args.model        # the value from args
-        if args.thinking:
-            os.environ["ANTHROPIC_THINKING"] = args.thinking     # the value from args
-    elif (args.provider == "openai"):
-        if args.model:
-            os.environ["OPENAI_MODEL"] = args.model        # the value from args
-    elif (args.provider == "gemini"):
-        if args.model:
-            os.environ["GEMINI_MODEL"] = args.model        # the value from args
-
+    configure_provider_environment(args.provider, args.model, args.thinking)
     provider = get_provider(args.provider)
     
     rows = []
@@ -264,7 +278,11 @@ def main():
         "provider": args.provider,
         "model": provider.model,
         "thinking": getattr(provider, "thinking", "NA"),
-        "thinking_sent": "NA" if args.provider != "anthropic" else ("omitted" if sent is None else str(sent)),
+        "thinking_sent": (
+            "NA"
+            if args.provider != "anthropic"
+            else ("omitted" if sent is None else str(sent))
+        ),
     }
     
     print(
@@ -307,11 +325,18 @@ def main():
     print_table(rows)
 
     if args.output in ("csv", "txt"):
-        output_path = build_output_path(provider.model, run_info["thinking"], ROOT, args.output)
+        output_path = build_output_path(
+            provider.model,
+            run_info["thinking"],
+            root,
+            args.output,
+        )
         if args.output == "csv":
             write_csv(rows, metrics, run_info, output_path)
-        else:
+        elif args.output == "txt":
             write_txt(rows, metrics, run_info, output_path)
+        else:
+            write_json(rows, metrics, run_info, tickets, output_path)
         print(f"Results written to {output_path}")
 
 if __name__ == "__main__":
