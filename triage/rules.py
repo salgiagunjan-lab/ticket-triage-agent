@@ -4,6 +4,7 @@ import argparse
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from triage.metrics import p1_recall, priority_accuracy, priority_rating_counts
 
 INCIDENT_THRESHOLD = 3  # Example threshold for incident detection
 INCIDENT_TIME_WINDOW = 1800  # Time window in seconds. Eg 30 minutes
@@ -12,6 +13,29 @@ INCIDENT_CLUSTER_RULE = (
     f"{INCIDENT_TIME_WINDOW // 60}min"
 )
 
+
+def rule_metrics(rows):
+    """What the rules changed, and whether they changed it correctly."""
+    escalated = [row for row in rows if row.get("escalated_by_rule")]
+    false_escalations = [row for row in escalated if row.get("label_priority") != "P1"]
+
+    found_before, labelled = p1_recall(rows)
+    found_after, _ = p1_recall(rows, field="final_priority")
+    under_before, over_before = priority_rating_counts(rows)
+    under_after, over_after = priority_rating_counts(rows, field="final_priority")
+
+    return {
+        "priority_accuracy_before": priority_accuracy(rows),
+        "priority_accuracy_after": priority_accuracy(rows, field="final_priority"),
+        "p1_recall_before": f"{found_before}/{labelled}",
+        "p1_recall_after": f"{found_after}/{labelled}",
+        "underrated_before": under_before,
+        "underrated_after": under_after,
+        "overrated_before": over_before,
+        "overrated_after": over_after,
+        "escalated_count": len(escalated),
+        "false_escalations": [row["ticket_id"] for row in false_escalations],
+    }
 
 def _timestamp_seconds(value):
     """Convert a numeric or ISO-8601 timestamp to Unix seconds."""
@@ -61,6 +85,7 @@ def detect_incident(tickets, created_at, category):
 def apply_escalation_rules(tickets):
     """Return ticket rows with incident cluster priority overrides applied."""
     incident_ticket_ids = set()
+    escalated_count = 0
     for ticket in tickets:
         category = ticket.get("predicted_category")
         created_at = _ticket_timestamp(ticket)
@@ -74,11 +99,15 @@ def apply_escalation_rules(tickets):
     updated_tickets = []
     for ticket in tickets:
         is_incident = ticket.get("ticket_id") in incident_ticket_ids
+        escalated = is_incident and ticket.get("predicted_priority") not in (None, "P1")
         updated_ticket = {
             **ticket,
-            "final_priority": "P1" if is_incident else ticket.get("predicted_priority"),
-            "incident_cluster_rule": INCIDENT_CLUSTER_RULE if is_incident else None,
+            "final_priority": "P1" if escalated else ticket.get("predicted_priority"),
+            "escalated_by_rule": INCIDENT_CLUSTER_RULE if escalated else None,
         }
+        if is_incident:
+            escalated_count = escalated_count + 1
+
         updated_tickets.append(updated_ticket)
 
     return updated_tickets
@@ -108,7 +137,14 @@ def main():
         description="Apply incident cluster rules to evaluation JSON."
     )
     parser.add_argument("--input", type=Path, required=True, help="Evaluation JSON file")
-    parser.add_argument("--output", type=Path, help="Path for the updated JSON output")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help=(
+            "Optional output file path (not a format choice). "
+            "Defaults to a sibling incidents_*.json file derived from --input."
+        ),
+    )
     args = parser.parse_args()
 
     with args.input.open(encoding="utf-8") as json_file:
@@ -122,6 +158,15 @@ def main():
     write_incident_results(data, output_path)
     print(f"Updated ticket priorities written to {output_path}")
 
+    data["rule_metrics"] = rule_metrics(data["tickets"])
+
+    rm = data["rule_metrics"]
+    print(f"Escalated by rule: {rm['escalated_count']}")
+    print(f"False escalations: {rm['false_escalations'] or 'none'}")
+    print(f"Priority accuracy: {rm['priority_accuracy_before']:.2%} -> {rm['priority_accuracy_after']:.2%}")
+    print(f"P1 recall:         {rm['p1_recall_before']} -> {rm['p1_recall_after']}")
+    print(f"Underrated:        {rm['underrated_before']} -> {rm['underrated_after']}")
+    print(f"Overrated:         {rm['overrated_before']} -> {rm['overrated_after']}")
 
 if __name__ == "__main__":
     main()

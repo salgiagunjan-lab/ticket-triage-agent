@@ -30,7 +30,7 @@ def test_apply_escalation_rules_marks_all_tickets_in_qualifying_cluster():
     updated = apply_escalation_rules(tickets)
 
     assert [row["final_priority"] for row in updated] == ["P1", "P1", "P1", "P2"]
-    assert [row["incident_cluster_rule"] for row in updated] == [
+    assert [row["escalated_by_rule"] for row in updated] == [
         INCIDENT_CLUSTER_RULE,
         INCIDENT_CLUSTER_RULE,
         INCIDENT_CLUSTER_RULE,
@@ -77,4 +77,4 @@ def test_write_incident_results_preserves_metadata_and_updated_tickets(tmp_path)
     written = json.loads(output_path.read_text(encoding="utf-8"))
     assert written["run_info"] == {"model": "test-model"}
     assert written["tickets"][0]["final_priority"] == "P1"
-    assert written["tickets"][0]["incident_cluster_rule"] == INCIDENT_CLUSTER_RULE
+    assert written["tickets"][0]["escalated_by_rule"] == INCIDENT_CLUSTER_RULE

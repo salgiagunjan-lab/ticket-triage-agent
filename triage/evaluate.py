@@ -13,7 +13,13 @@ from triage.cli import (
 from triage.loader import load_tickets_and_labels
 from triage.output import build_output_path
 from triage.schema import validate
-
+from triage.metrics import (
+    category_accuracy, 
+    priority_accuracy,
+    p1_recall,
+    p1_precision,
+    priority_rating_counts,
+)
 
 TABLE_COLUMNS = (
     ("Ticket_ID", "ticket_id", 10),
@@ -148,66 +154,6 @@ def write_json(rows, metrics, run_info, tickets, output_path):
         json.dump(data, json_file, indent=2, ensure_ascii=False)
         json_file.write("\n")
 
-
-def category_accuracy(rows):
-    """Calculate the accuracy of predicted categories against the true labels."""
-    correct = 0
-    for row in rows:
-        if row["predicted_category"] == row["label_category"]:
-            correct += 1
-    total = len(rows)
-    return correct / total if total > 0 else 0.0
-
-def priority_accuracy(rows):
-    """Calculate the accuracy of predicted priorities against the true labels."""
-    correct = 0
-    for row in rows:
-        if row["predicted_priority"] == row["label_priority"]:
-            correct += 1
-    total = len(rows)
-    return correct / total if total > 0 else 0.0
-
-def p1_recall(rows):
-    """Calculate the true positives and total P1s for priority 1 tickets."""
-    true_positives = 0
-    false_negatives = 0
-    for row in rows:
-        if row["label_priority"] == "P1":
-            if row["predicted_priority"] == "P1":
-                true_positives += 1
-            else:
-                false_negatives += 1
-    total_actual_positives = true_positives + false_negatives
-    return true_positives, total_actual_positives 
-
-
-def p1_precision(rows):
-    """Return true positives and the number of predictions classified as P1."""
-    true_positives = 0
-    predicted_positives = 0
-    for row in rows:
-        if row["predicted_priority"] == "P1":
-            predicted_positives += 1
-            if row["label_priority"] == "P1":
-                true_positives += 1
-    return true_positives, predicted_positives
-
-
-def priority_rating_counts(rows):
-    """Count predictions rated less or more severe than their labels."""
-    underrated = 0
-    overrated = 0
-    for row in rows:
-        label_rank = PRIORITY_RANK.get(row["label_priority"])
-        predicted_rank = PRIORITY_RANK.get(row["predicted_priority"])
-        if label_rank is None or predicted_rank is None:
-            continue
-        if predicted_rank > label_rank:
-            underrated += 1
-        elif predicted_rank < label_rank:
-            overrated += 1
-    return {"underrated": underrated, "overrated": overrated}
-
 def run_one(ticket, label, provider):
     answer = None
     start_time = time.perf_counter()  # start timer
@@ -324,7 +270,7 @@ def main():
     
     print_table(rows)
 
-    if args.output in ("csv", "txt"):
+    if args.output in ("csv", "txt", "json"):
         output_path = build_output_path(
             provider.model,
             run_info["thinking"],
@@ -335,7 +281,7 @@ def main():
             write_csv(rows, metrics, run_info, output_path)
         elif args.output == "txt":
             write_txt(rows, metrics, run_info, output_path)
-        else:
+        elif args.output == "json":
             write_json(rows, metrics, run_info, tickets, output_path)
         print(f"Results written to {output_path}")
 
